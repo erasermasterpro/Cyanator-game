@@ -1,0 +1,357 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>The Cyanator — Prototype</title>
+<style>
+  :root{
+    --bg:#071024;
+    --panel:#081632;
+    --cyan:#00C6E4;
+    --pink:#FF78B0;
+    --text:#E7F6F9;
+  }
+  html,body{height:100%;margin:0;font-family:Inter,system-ui,Arial;background:linear-gradient(180deg,#041022 0%, #07142a 100%);color:var(--text)}
+  #game-wrap{max-width:1024px;margin:18px auto;padding:14px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(0,0,0,0.08));border-radius:12px;box-shadow:0 6px 30px rgba(2,6,23,0.6)}
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  h1{margin:0;font-size:20px}
+  #canvas{background:linear-gradient(180deg,#0a2540,#07122a);display:block;border-radius:8px;width:100%;height:600px;touch-action:none}
+  .controls{margin-top:10px;display:flex;gap:10px;flex-wrap:wrap}
+  .panel{background:var(--panel);padding:10px;border-radius:8px;flex:1;min-width:220px}
+  button{background:var(--cyan);border:0;padding:8px 12px;border-radius:8px;color:#042;cursor:pointer;font-weight:600}
+  .muted{opacity:0.85;font-size:13px}
+  .story{text-align:left;white-space:pre-wrap;font-size:14px;line-height:1.25}
+  footer{margin-top:12px;font-size:12px;color:#9fb5c4}
+  .big{font-size:16px}
+</style>
+</head>
+<body>
+<div id="game-wrap">
+  <header>
+    <h1>The Cyanator — Prototype</h1>
+    <div>
+      <button id="startBtn">Start / Reset</button>
+      <button id="muteBtn">Mute SFX</button>
+    </div>
+  </header>
+
+  <canvas id="canvas" width="960" height="600"></canvas>
+
+  <div class="controls">
+    <div class="panel" style="flex:2">
+      <div class="big">Controls</div>
+      <div class="muted">Arrow keys / WASD to move. Space to shoot cyan beam. E to interact / pick up stones. P to pause.</div>
+      <hr/>
+      <div class="big">Objective (prototype)</div>
+      <div class="story" id="objectives">
+Collect the cyan stone. Survive waves of enemies. Rescue / recruit Cyanators across levels.
+This prototype maps chunks of your story into gameplay:
+- Chapter 1: Start in the house. Find the cyan stone (press E).
+- Later: battle enemies (Bubblegum Pink Avocado & minions), recruit allies, and progress.
+      </div>
+    </div>
+
+    <div class="panel" style="max-width:340px">
+      <div class="big">Game Info</div>
+      <div id="hud">Health: 100<br/>Stone: Not collected<br/>Score: 0<br/>Wave: 0</div>
+      <hr/>
+      <div class="big">Short Story Bits</div>
+      <div class="story" id="storyBox">Press Start to play. The world is inspired by the chapters you provided — Rayyan (cyan), Ibishan, Aser, Td and more.</div>
+    </div>
+  </div>
+
+  <footer>Prototype created from the user's story. This is a local HTML game file you can open in any modern browser. <strong>Download and open the file to play.</strong></footer>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  let W = canvas.width, H = canvas.height;
+  let keys = {};
+  let game = null;
+  let sfxOn = true;
+
+  class Player {
+    constructor(){
+      this.x = 120; this.y = 120; this.r = 16;
+      this.vx = 0; this.vy = 0; this.speed = 2.6;
+      this.hp = 100; this.cool = 0; this.score = 0;
+      this.hasStone = false;
+      this.name = "Rayyan (Cyanator)";
+      this.megaform = false;
+    }
+    update(){
+      this.vx = 0; this.vy = 0;
+      if(keys['ArrowLeft']||keys['a']) this.vx = -this.speed;
+      if(keys['ArrowRight']||keys['d']) this.vx = this.speed;
+      if(keys['ArrowUp']||keys['w']) this.vy = -this.speed;
+      if(keys['ArrowDown']||keys['s']) this.vy = this.speed;
+      this.x += this.vx; this.y += this.vy;
+      this.x = Math.max(this.r, Math.min(W - this.r, this.x));
+      this.y = Math.max(this.r, Math.min(H - this.r, this.y));
+      if(this.cool>0) this.cool--;
+    }
+    draw(){
+      // body
+      ctx.fillStyle = '#00C6E4';
+      ctx.beginPath(); ctx.arc(this.x,this.y,this.r,0,Math.PI*2); ctx.fill();
+      // eye
+      ctx.fillStyle='white'; ctx.beginPath(); ctx.arc(this.x+5,this.y-4,4,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle='black'; ctx.beginPath(); ctx.arc(this.x+6,this.y-4,2,0,Math.PI*2); ctx.fill();
+      // name
+      ctx.fillStyle='rgba(255,255,255,0.7)'; ctx.font='12px monospace';
+      ctx.fillText(this.name, this.x - 28, this.y - this.r - 10);
+    }
+    shoot(){
+      if(this.cool>0) return null;
+      this.cool = 18;
+      const dir = {x: mouse.x - this.x, y: mouse.y - this.y};
+      const m = Math.hypot(dir.x,dir.y)||1;
+      return new Bullet(this.x + dir.x/m*20, this.y + dir.y/m*20, dir.x/m*6, dir.y/m*6, 'player');
+    }
+  }
+
+  class Bullet {
+    constructor(x,y,vx,vy,owner){
+      this.x=x;this.y=y;this.vx=vx;this.vy=vy;this.r=6;this.owner=owner;this.life=120;
+    }
+    update(){ this.x+=this.vx; this.y+=this.vy; this.life--; }
+    draw(){
+      ctx.fillStyle = this.owner==='player' ? '#00E0FF' : '#FF6FA8';
+      ctx.beginPath(); ctx.arc(this.x,this.y,this.r,0,Math.PI*2); ctx.fill();
+      ctx.globalCompositeOperation='lighter';
+      ctx.fillStyle='rgba(0,198,228,0.12)'; ctx.beginPath(); ctx.arc(this.x,this.y,this.r*2.6,0,Math.PI*2); ctx.fill();
+      ctx.globalCompositeOperation='source-over';
+    }
+  }
+
+  class Enemy {
+    constructor(x,y,type='grunt'){
+      this.x=x;this.y=y;this.type=type; this.r=18; this.hp = (type==='boss'?160:35);
+      this.speed = type==='boss'?1.0:1.4; this.reload=0; this.alive=true;
+    }
+    update(){
+      const dx = player.x - this.x, dy = player.y - this.y;
+      const dist = Math.hypot(dx,dy)||1;
+      this.x += dx/dist * this.speed;
+      this.y += dy/dist * this.speed;
+      if(this.reload<=0 && Math.random()<0.02){
+        this.reload = 80;
+        bullets.push(new Bullet(this.x, this.y, (player.x-this.x)/dist*4, (player.y-this.y)/dist*4, 'enemy'));
+      }
+      if(this.reload>0) this.reload--;
+      if(this.hp<=0) this.alive=false;
+    }
+    draw(){
+      ctx.fillStyle = (this.type==='boss')? '#FF78B0' : '#FFB3CB';
+      ctx.beginPath(); ctx.rect(this.x-this.r, this.y-this.r, this.r*2, this.r*2); ctx.fill();
+      // eyes
+      ctx.fillStyle='black'; ctx.fillRect(this.x-6, this.y-6,4,4); ctx.fillRect(this.x+2,this.y-6,4,4);
+    }
+  }
+
+  // world items
+  class Item {
+    constructor(x,y,kind){
+      this.x=x;this.y=y;this.r=12;this.kind=kind;this.collected=false;
+    }
+    draw(){
+      ctx.fillStyle = (this.kind==='stone')? '#00C6E4' : '#FFF';
+      ctx.beginPath(); ctx.arc(this.x,this.y,this.r,0,Math.PI*2); ctx.fill();
+      if(this.kind==='stone'){
+        ctx.fillStyle='white'; ctx.font='10px monospace'; ctx.fillText('C',this.x-4,this.y+3);
+      }
+    }
+  }
+
+  // simple level manager
+  class Level {
+    constructor(){
+      this.wave = 0;
+      this.enemies = [];
+      this.items = [];
+      this.spawnCooldown = 0;
+      this.maxWaves = 5;
+      // place the cyan stone in the house region
+      this.items.push(new Item(220,80,'stone'));
+    }
+    update(){
+      if(this.enemies.length===0 && this.wave < this.maxWaves && player.hasStone){
+        // gradual waves
+        this.wave++;
+        hud.wave = this.wave;
+        for(let i=0;i<3+this.wave;i++){
+          const ex = W - 60 + Math.random()*40; const ey = 60 + Math.random()*(H-120);
+          this.enemies.push(new Enemy(ex,ey, Math.random()<0.12? 'boss':'grunt'));
+        }
+      }
+      // update enemies
+      this.enemies.forEach(e=>e.update());
+      this.enemies = this.enemies.filter(e=>e.alive);
+    }
+    draw(){
+      // draw background hints for the house
+      ctx.fillStyle='rgba(255,255,255,0.02)';
+      ctx.fillRect(20,20,220,140);
+      ctx.fillStyle='rgba(0,198,228,0.06)';
+      ctx.fillRect(200,40,60,60);
+      // draw items
+      this.items.forEach(it=>{ if(!it.collected) it.draw(); });
+      // draw enemies
+      this.enemies.forEach(e=>e.draw());
+    }
+  }
+
+  // HUD state
+  const hud = {health:100,stone:false,score:0,wave:0};
+
+  let player, bullets, level, mouse={x:400,y:300};
+
+  function resetGame(){
+    player = new Player();
+    bullets = [];
+    level = new Level();
+    hud.health = player.hp;
+    hud.stone = false;
+    hud.score = 0;
+    hud.wave = 0;
+    document.getElementById('storyBox').textContent = "You are Rayyan. Explore the house (left area), press E to pick up the cyan stone. Then survive waves of enemies.";
+  }
+
+  // Game loop
+  let paused=false;
+  function step(){
+    if(paused){ draw(); requestAnimationFrame(step); return; }
+    player.update();
+    level.update();
+    bullets.forEach(b=>b.update());
+    bullets = bullets.filter(b=> b.life>0 && b.x> -40 && b.x < W+40 && b.y>-40 && b.y<H+40);
+    // collisions
+    bullets.forEach(b=>{
+      if(b.owner==='player'){
+        level.enemies.forEach(e=>{
+          const d = Math.hypot(b.x-e.x,b.y-e.y);
+          if(d < e.r + b.r){
+            e.hp -= (player.megaform?40:18);
+            b.life = 0;
+            hud.score += 10;
+          }
+        })
+      } else {
+        const d = Math.hypot(b.x-player.x,b.y-player.y);
+        if(d < player.r + b.r){
+          b.life = 0; player.hp -= 12;
+        }
+      }
+    });
+    // enemy touch player
+    level.enemies.forEach(e=>{
+      const d = Math.hypot(e.x-player.x,e.y-player.y);
+      if(d < e.r + player.r){
+        player.hp -= 0.6;
+      }
+    });
+
+    // item pickup
+    level.items.forEach(it=>{
+      if(!it.collected){
+        const d = Math.hypot(it.x-player.x,it.y-player.y);
+        if(d < it.r + player.r){
+          // not auto collect, need E
+        }
+      }
+    });
+
+    if(player.hp<=0){
+      document.getElementById('storyBox').textContent = "You were defeated. Press Start to try again.";
+      paused = true;
+    }
+
+    // update HUD
+    hud.health = Math.round(player.hp);
+    hud.stone = player.hasStone;
+    hud.score = hud.score;
+    hud.wave = level.wave;
+
+    draw();
+    requestAnimationFrame(step);
+  }
+
+  function draw(){
+    ctx.clearRect(0,0,W,H);
+    // background floor grid
+    for(let y=0;y<H;y+=28){
+      ctx.fillStyle='rgba(255,255,255,0.01)';
+      ctx.fillRect(0,y, W, 1);
+    }
+    // level
+    level.draw();
+    // player
+    player.draw();
+    // bullets
+    bullets.forEach(b=>b.draw());
+    // HUD overlay
+    ctx.fillStyle='rgba(0,0,0,0.25)'; ctx.fillRect(6, H-56, 280,48);
+    ctx.fillStyle='white'; ctx.font='14px monospace';
+    ctx.fillText('Health: '+hud.health, 14, H-34);
+    ctx.fillText('Stone: '+(hud.stone? 'Collected':'No'), 14, H-18);
+    ctx.fillText('Score: '+hud.score, 150, H-34);
+    ctx.fillText('Wave: '+hud.wave, 260, H-34);
+    // tip
+    ctx.fillStyle='rgba(255,255,255,0.06)'; ctx.fillRect(W-260,6,254,60);
+    ctx.fillStyle='white'; ctx.font='12px monospace';
+    ctx.fillText('Tip: Press Space to shoot. Click to aim.', W-250, 28);
+  }
+
+  // input
+  window.addEventListener('keydown', (e)=>{ keys[e.key]=true;
+    if(e.key===' '){ const b = player.shoot(); if(b) bullets.push(b); e.preventDefault(); }
+    if(e.key==='e' || e.key==='E'){ // interact / pickup
+      level.items.forEach(it=>{
+        if(!it.collected && Math.hypot(it.x-player.x,it.y-player.y) < it.r + player.r){
+          if(it.kind==='stone'){
+            it.collected = true; player.hasStone = true; hud.stone = true;
+            document.getElementById('storyBox').textContent = "You picked up the cyan stone. A voice whispers: 'You must prepare for it.' Waves of enemies will follow. Survive!";
+            // unlock waves immediately
+            level.wave = 0;
+            hud.wave = 0;
+          }
+        }
+      })
+    }
+    if(e.key==='p' || e.key==='P'){ paused = !paused; document.getElementById('storyBox').textContent = paused ? 'Paused' : 'Resumed'; }
+    if(e.key==='m' || e.key==='M'){ toggleMute(); }
+  });
+  window.addEventListener('keyup', (e)=>{ keys[e.key]=false; });
+
+  canvas.addEventListener('mousemove', (ev)=>{
+    const r = canvas.getBoundingClientRect();
+    mouse.x = (ev.clientX - r.left) * (canvas.width / r.width);
+    mouse.y = (ev.clientY - r.top) * (canvas.height / r.height);
+  });
+  canvas.addEventListener('click', (ev)=>{ const b = player.shoot(); if(b) bullets.push(b); });
+
+  // buttons
+  document.getElementById('startBtn').addEventListener('click', ()=>{ resetGame(); paused=false; requestAnimationFrame(step); });
+  document.getElementById('muteBtn').addEventListener('click', toggleMute);
+
+  function toggleMute(){ sfxOn = !sfxOn; document.getElementById('muteBtn').textContent = sfxOn ? 'Mute SFX' : 'Unmute SFX'; }
+
+  // helpful resize handler
+  window.addEventListener('resize', ()=>{ /* keep canvas fixed size for prototype */ });
+
+  // initial
+  resetGame();
+  draw();
+
+  // small mobile hint
+  if(/Mobi|Android/i.test(navigator.userAgent)){
+    document.getElementById('storyBox').textContent = "Mobile detected: use on-screen controls (tap to shoot, swipe to move). This is a desktop-first prototype.";
+  }
+})();
+</script>
+</body>
+</html>
